@@ -163,7 +163,7 @@ class AlphaOptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(self, _user_input=None):
         return self.async_show_menu(
             step_id="init",
-            menu_options=["add_proxy", "set_proxy", "set_direction", "add_group", "edit_group", "delete_group", "add_blind", "calibrate", "import_bond", "sync_counter"],
+            menu_options=["add_proxy", "set_proxy", "set_direction", "add_group", "edit_group", "delete_group", "add_blind", "calibrate", "import_bond_saved", "import_bond", "sync_counter"],
         )
 
     async def async_step_calibrate(self, user_input=None):
@@ -266,6 +266,30 @@ class AlphaOptionsFlow(config_entries.OptionsFlow):
         return self.async_show_form(step_id="import_bond", data_schema=vol.Schema({
             vol.Required("host"): str,
             vol.Required("token"): str,
+            vol.Required("proxy"): vol.In(self.engine.data["proxies"]),
+        }), errors=errors)
+
+    async def async_step_import_bond_saved(self, user_input=None):
+        """Discover from a Bond bridge already configured in Home Assistant."""
+        bridges = {entry.entry_id: entry for entry in self.hass.config_entries.async_entries("bond")
+                   if entry.data.get("host") and entry.data.get("access_token")}
+        if not bridges:
+            return self.async_abort(reason="no_saved_bond")
+        errors = {}
+        if user_input is not None:
+            try:
+                bridge = bridges[user_input["bridge"]]
+                self._bond_candidates = await discover_bond(
+                    self.hass, bridge.data["host"], bridge.data["access_token"])
+                if not self._bond_candidates:
+                    raise ValueError("No RMS113 blinds found")
+                self._bond_proxy = user_input["proxy"]
+            except Exception:
+                errors["base"] = "import_failed"
+            else:
+                return await self.async_step_import_bond_select()
+        return self.async_show_form(step_id="import_bond_saved", data_schema=vol.Schema({
+            vol.Required("bridge"): vol.In({key: entry.title for key, entry in bridges.items()}),
             vol.Required("proxy"): vol.In(self.engine.data["proxies"]),
         }), errors=errors)
 

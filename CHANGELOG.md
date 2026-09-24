@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Add per-blind sideways curtain display and optional Open/Close RF reversal, with calibration reset when reversal changes.
+- Import blinds from an existing Home Assistant Bond bridge without re-entering its local token.
 - Add guided opening and closing travel-time calibration per blind.
 - Add estimated cover percentage control for individual blinds, saved groups, and arbitrary selections.
 - Batch compatible movement starts and stops while reserving a unique counter for every RF packet.

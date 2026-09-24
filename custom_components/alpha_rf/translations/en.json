@@ -86,6 +86,7 @@
           "delete_group": "Delete blind group",
           "add_blind": "Pair a new blind",
           "sync_counter": "Resync counter from Bond",
+          "import_bond_saved": "Import from a configured Bond bridge",
           "import_bond": "Import more blinds from Bond",
           "calibrate": "Calibrate percentage position"
         }
@@ -198,6 +199,14 @@
           "proxy": "Preferred RF proxy"
         }
       },
+      "import_bond_saved": {
+        "title": "Use a configured Bond bridge",
+        "description": "Choose a Bond bridge already set up in Home Assistant. Its saved token is used only for discovery and is not copied into Alpha RF.",
+        "data": {
+          "bridge": "Bond bridge",
+          "proxy": "Preferred RF proxy"
+        }
+      },
       "import_bond_select": {
         "title": "Select Bond blinds",
         "description": "Choose the RMS113 blinds to import. Each address and channel combination must be unique.",
@@ -258,6 +267,7 @@
     "abort": {
       "no_more_proxies": "No additional compatible RF proxy is available.",
       "no_groups": "There are no saved blind groups to edit.",
+      "no_saved_bond": "No Bond bridge with a saved local token is configured in Home Assistant.",
       "channels_full": "All 16 channels of this RF identity are in use.",
       "pair_not_confirmed": "Pairing was not confirmed; the blind was not added.",
       "test_not_confirmed": "Control was not confirmed; the blind was not added.",

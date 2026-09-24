@@ -32,7 +32,7 @@ If setup is interrupted, starting the direct setup again resumes the reserved ad
 
 ### Import existing blinds from Bond
 
-Enter the Bond Bridge's local host and API token, then select the RMS113 blinds to import. Names can be anything. Each selected blind needs a unique RF address and channel combination; different RF addresses are supported. The integration stores the selected identities and latest rolling counter per address. The Bond token is used for discovery and is not stored.
+For a Bond bridge already set up in Home Assistant, choose **Configure → Import from a configured Bond bridge**, select that bridge and a preferred RF proxy, then select its RMS113 blinds. Alpha RF uses Bond's saved local token for discovery without copying it into Alpha RF storage. For a bridge not configured in Home Assistant, use **Import more blinds from Bond** and enter its local host and token. Names can be anything. Each selected blind needs a unique RF address and channel combination; different RF addresses are supported. The integration stores the selected identities and latest rolling counter per address.
 
 Keep Bond available until the imported covers pass supervised tests. If Bond transmits later, use **Resync counter from Bond** in the integration options. Normal control uses ESPHome, not Bond.
 
