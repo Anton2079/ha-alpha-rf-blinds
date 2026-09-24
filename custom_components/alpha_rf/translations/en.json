@@ -85,7 +85,8 @@
           "delete_group": "Delete blind group",
           "add_blind": "Pair a new blind",
           "sync_counter": "Resync counter from Bond",
-          "import_bond": "Import more blinds from Bond"
+          "import_bond": "Import more blinds from Bond",
+          "calibrate": "Calibrate percentage position"
         }
       },
       "sync_counter": {
@@ -188,6 +189,41 @@
         "data": {
           "devices": "Blinds"
         }
+      },
+      "calibrate": {
+        "title": "Calibrate a blind",
+        "description": "Choose a blind you can watch through a full close, open, and close cycle.",
+        "data": {
+          "blind": "Blind"
+        }
+      },
+      "calibrate_home": {
+        "title": "Move to the closed limit",
+        "description": "Start a full Close command. Wait until the motor reaches its closed limit before continuing.",
+        "data": {
+          "start": "Start closing"
+        }
+      },
+      "calibrate_at_closed": {
+        "title": "Confirm fully closed",
+        "description": "Confirm only when the blind has stopped at its fully closed limit. The integration will then start opening it.",
+        "data": {
+          "confirmed": "Fully closed"
+        }
+      },
+      "calibrate_at_open": {
+        "title": "Confirm fully open",
+        "description": "Confirm immediately when the blind stops at its fully open limit. The integration records opening time and starts closing it.",
+        "data": {
+          "confirmed": "Fully open"
+        }
+      },
+      "calibrate_complete": {
+        "title": "Confirm closed again",
+        "description": "Confirm immediately when the blind stops at its fully closed limit. The integration records closing time and enables percentage control.",
+        "data": {
+          "confirmed": "Fully closed"
+        }
       }
     },
     "error": {
@@ -198,7 +234,10 @@
       "sync_failed": "Could not find matching Bond blinds or read their counters.",
       "import_failed": "Could not discover RMS113 blinds on Bond. Check its host and token.",
       "invalid_selection": "Select at least one blind with a unique RF address and channel.",
-      "required": "Enter a blind name."
+      "required": "Enter a blind name.",
+      "wait_for_limit": "Wait until the blind reaches the stated end limit.",
+      "not_ready": "Select Start closing when you are ready to begin calibration.",
+      "invalid_travel_time": "Travel time must be between 2 seconds and 5 minutes. Restart calibration."
     },
     "abort": {
       "no_more_proxies": "No additional compatible RF proxy is available.",

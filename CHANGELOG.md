@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add guided opening and closing travel-time calibration per blind.
+- Add estimated cover percentage control for individual blinds, saved groups, and arbitrary selections.
+- Batch compatible movement starts and stops while reserving a unique counter for every RF packet.
+- Track learned remote movement with the same clock, retain settled estimates across restarts, and mark missed-reception estimates uncertain.
 - Add first-blind pairing without Bond, with persistent rolling-counter reservation.
 - Discover and select arbitrary RMS113 Bond devices across multiple RF addresses.
 - Add later Bond import and address choice when pairing another blind.

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from homeassistant.components.cover import CoverDeviceClass, CoverEntity, CoverEntityFeature
+from homeassistant.components.cover import ATTR_POSITION, CoverDeviceClass, CoverEntity, CoverEntityFeature
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -23,7 +23,6 @@ async def async_setup_entry(
 class AlphaBase(CoverEntity):
     _attr_has_entity_name = False
     _attr_device_class = CoverDeviceClass.SHADE
-    _attr_supported_features = CoverEntityFeature.OPEN | CoverEntityFeature.CLOSE | CoverEntityFeature.STOP
     _attr_assumed_state = True
     _attr_should_poll = False
 
@@ -54,6 +53,16 @@ class AlphaBase(CoverEntity):
     async def async_stop_cover(self, **_kwargs) -> None:
         await self._engine.send(self._members, "stop")
 
+    async def async_set_cover_position(self, **kwargs) -> None:
+        await self._engine.set_position(self._members, kwargs[ATTR_POSITION])
+
+    @property
+    def supported_features(self) -> CoverEntityFeature:
+        features = CoverEntityFeature.OPEN | CoverEntityFeature.CLOSE | CoverEntityFeature.STOP
+        if all(self._engine.calibrated(blind_id) for blind_id in self._members):
+            features |= CoverEntityFeature.SET_POSITION
+        return features
+
     @property
     def available(self) -> bool:
         return all(self._engine.can_control(blind_id) for blind_id in self._members)
@@ -72,6 +81,22 @@ class AlphaBlind(AlphaBase):
     def is_closed(self) -> bool | None:
         state = self._engine.blind(self._object_id)["state"]
         return True if state == "closed" else False if state == "open" else None
+
+    @property
+    def current_cover_position(self) -> int | None:
+        return self._engine.position(self._object_id) if self._engine.calibrated(self._object_id) else None
+
+    @property
+    def is_opening(self) -> bool:
+        return self._engine.motion_direction(self._object_id) == "open"
+
+    @property
+    def is_closing(self) -> bool:
+        return self._engine.motion_direction(self._object_id) == "close"
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return {"position_confidence": self._engine.position_confidence(self._object_id)}
 
     @property
     def device_info(self) -> dict:
@@ -106,3 +131,22 @@ class AlphaGroup(AlphaBase):
         if "open" in states:
             return False
         return None
+
+    @property
+    def current_cover_position(self) -> int | None:
+        return self._engine.group_position(self._object_id)
+
+    @property
+    def is_opening(self) -> bool:
+        return bool(self._members) and all(self._engine.motion_direction(blind_id) == "open"
+                                           for blind_id in self._members)
+
+    @property
+    def is_closing(self) -> bool:
+        return bool(self._members) and all(self._engine.motion_direction(blind_id) == "close"
+                                           for blind_id in self._members)
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        statuses = {self._engine.position_confidence(blind_id) for blind_id in self._members}
+        return {"position_confidence": statuses.pop() if len(statuses) == 1 else "mixed"}
