@@ -1,13 +1,13 @@
 {
   "domain": "alpha_rf",
   "name": "Alpha RF Blinds",
-  "version": "0.2.0",
-  "documentation": "https://github.com/Anton2079/ha-alpha-rf-blinds#readme",
-  "issue_tracker": "https://github.com/Anton2079/ha-alpha-rf-blinds/issues",
   "codeowners": ["@Anton2079"],
   "config_flow": true,
-  "integration_type": "hub",
   "dependencies": ["radio_frequency", "esphome"],
+  "documentation": "https://github.com/Anton2079/ha-alpha-rf-blinds#readme",
+  "integration_type": "hub",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/Anton2079/ha-alpha-rf-blinds/issues",
   "requirements": ["rf-protocols==4.3.0"],
-  "iot_class": "local_push"
+  "version": "0.2.0"
 }
