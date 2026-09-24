@@ -1,0 +1,23 @@
+send:
+  name: Send Alpha RF command
+  description: Send one RF command per address and selected proxy, grouping eligible blinds into one signal.
+  fields:
+    entity_id:
+      name: Blinds
+      description: Select Alpha blind or saved group covers. Duplicate members are sent once.
+      required: true
+      selector:
+        entity:
+          filter:
+            domain: cover
+            integration: alpha_rf
+          multiple: true
+    command:
+      name: Command
+      required: true
+      selector:
+        select:
+          options:
+            - open
+            - close
+            - stop

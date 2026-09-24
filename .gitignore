@@ -1,0 +1,11 @@
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.env
+.env.*
+.storage/
+*.log
+*.pcap
+*.capture
+alpha_rf_import.json
+diagnostics/
