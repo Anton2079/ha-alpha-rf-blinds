@@ -208,6 +208,48 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
                              self.engine.set_position(["2"], 25))
         self.assertEqual(len({counter for _, _, counter in self.sent}), len(self.sent))
 
+    async def test_sideways_display_is_independent_of_rf_reversal(self):
+        self.calibrate("1", position=40)
+        await self.engine.set_blind_direction("1", sideways=True, reverse=False)
+        blind = self.engine.blind("1")
+        self.assertTrue(blind["sideways"])
+        self.assertFalse(blind["reverse_direction"])
+        self.assertTrue(self.engine.calibrated("1"))
+        self.assertEqual(self.engine.position("1"), 40)
+        await self.engine.send(["1"], "open")
+        self.assertEqual(self.sent[-1][1].action, "open")
+        with self.assertRaises(ValueError):
+            await self.engine.set_blind_direction("1", sideways=True, reverse=True)
+        self.assertFalse(blind["reverse_direction"])
+
+    async def test_reversed_blind_splits_group_packets_and_resets_calibration(self):
+        self.calibrate("1", position=50)
+        await self.engine.set_blind_direction("1", sideways=True, reverse=True)
+        blind = self.engine.blind("1")
+        self.assertFalse(self.engine.calibrated("1"))
+        self.assertIsNone(self.engine.position("1"))
+        self.assertEqual(blind["state"], "unknown")
+        await self.engine.send(["1", "2"], "open")
+        self.assertEqual([(frame.action, frame.channel_map) for _, frame, _ in self.sent],
+                         [("close", 1), ("open", 2)])
+        self.assertEqual([counter for _, _, counter in self.sent], [91, 92])
+        self.assertEqual(blind["state"], "open")
+
+    async def test_reversed_percentage_and_remote_use_logical_direction(self):
+        await self.engine.set_blind_direction("1", sideways=True, reverse=True)
+        self.calibrate("1", position=0)
+        await self.engine.set_position(["1"], 50)
+        self.assertEqual(self.sent[-1][1].action, "close")
+        self.assertEqual(self.engine.motion_direction("1"), "open")
+        await self.finish_due("1")
+        self.assertEqual(self.sent[-1][1].action, "stop")
+        self.assertEqual(self.engine.position("1"), 50)
+        await self.engine.assign_remote("1", 31774, 1)
+        await self.engine.received(protocol.Received(31774, 1, "open", 1))
+        self.assertEqual(self.engine.motion_direction("1"), "close")
+        await self.engine.received(protocol.Received(31774, 1, "stop", 2))
+        self.assertIsNone(self.engine.motion_direction("1"))
+
     async def test_requesting_current_moving_position_sends_stop(self):
         self.calibrate("1")
         await self.engine.set_position(["1"], 50)

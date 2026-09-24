@@ -134,6 +134,29 @@ class AlphaEngine:
     def group(self, group_id: str) -> dict:
         return next(group for group in self.data["groups"] if group["id"] == group_id)
 
+    @staticmethod
+    def _rf_action(blind: dict, action: str) -> str:
+        if blind.get("reverse_direction") and action in ("open", "close"):
+            return "close" if action == "open" else "open"
+        return action
+
+    async def set_blind_direction(self, blind_id: str, *, sideways: bool, reverse: bool) -> None:
+        """Set display and RF direction without changing the blind's identity."""
+        async with self._lock:
+            blind = self.blind(blind_id)
+            if blind_id in self._motions:
+                raise ValueError("Stop the blind before changing its direction")
+            if blind.get("reverse_direction", False) != reverse:
+                # Old end points and travel times describe the opposite motion.
+                for key in ("travel_open", "travel_close", "position"):
+                    blind.pop(key, None)
+                blind["position_confidence"] = "unknown"
+                blind["state"] = "unknown"
+            blind["sideways"] = sideways
+            blind["reverse_direction"] = reverse
+            await self._save(self.data)
+        self._notify()
+
     def can_control(self, blind_id: str) -> bool:
         """A cover is usable if its preferred or fallback transmitter is online."""
         try:
@@ -261,12 +284,12 @@ class AlphaEngine:
             selected = [self.blind(blind_id) for blind_id in dict.fromkeys(blind_ids)]
             if not selected:
                 raise ValueError("Select at least one blind")
-            partitions: dict[tuple[int, str], list[dict]] = defaultdict(list)
+            partitions: dict[tuple[int, str, str], list[dict]] = defaultdict(list)
             for blind in selected:
-                partitions[(blind["address"], self._proxy(blind))].append(blind)
-            for (address, proxy), members in partitions.items():
+                partitions[(blind["address"], self._proxy(blind), self._rf_action(blind, action))].append(blind)
+            for (address, proxy, rf_action), members in partitions.items():
                 previous_positions = {blind["id"]: self.position(blind["id"]) for blind in members}
-                started_at = await self._emit_locked(address, proxy, members, action,
+                started_at = await self._emit_locked(address, proxy, members, rf_action,
                                                      moving=action != "stop" and any(
                                                          self.calibrated(blind["id"]) for blind in members))
                 for blind in members:
@@ -327,15 +350,16 @@ class AlphaEngine:
             await self._schedule_starts_locked(starts)
 
     async def _schedule_starts_locked(self, starts: list[tuple[dict, str, str, int, int | None]]) -> None:
-        partitions: dict[tuple[int, str, str], list[tuple[dict, int, int | None]]] = defaultdict(list)
+        partitions: dict[tuple[int, str, str], list[tuple[dict, str, int, int | None]]] = defaultdict(list)
         for blind, proxy, direction, target, home_target in starts:
-            partitions[(blind["address"], proxy, direction)].append((blind, target, home_target))
-        for (address, proxy, direction), rows in partitions.items():
+            partitions[(blind["address"], proxy, self._rf_action(blind, direction))].append(
+                (blind, direction, target, home_target))
+        for (address, proxy, rf_action), rows in partitions.items():
             previous_positions = {blind["id"]: self.position(blind["id"])
-                                  for blind, _, _ in rows}
+                                  for blind, _, _, _ in rows}
             started_at = await self._emit_locked(address, proxy, [row[0] for row in rows],
-                                                 direction, moving=True)
-            for blind, target, home_target in rows:
+                                                 rf_action, moving=True)
+            for blind, direction, target, home_target in rows:
                 blind["position"] = previous_positions[blind["id"]]
                 self._motions.pop(blind["id"], None)
                 self._start_motion(blind, direction, target, home_target=home_target,
@@ -548,7 +572,8 @@ class AlphaEngine:
                 if blind.get("remote_address") != frame.address or not channel or not frame.channel_map & (1 << (channel - 1)):
                     continue
                 changed = True
-                if frame.action == "stop":
+                action = self._rf_action(blind, frame.action)
+                if action == "stop":
                     estimate = self.position(blind["id"])
                     self._motions.pop(blind["id"], None)
                     blind["position"] = estimate
@@ -557,12 +582,12 @@ class AlphaEngine:
                 elif self.calibrated(blind["id"]):
                     blind["position"] = self.position(blind["id"])
                     self._motions.pop(blind["id"], None)
-                    self._start_motion(blind, frame.action, 100 if frame.action == "open" else 0,
+                    self._start_motion(blind, action, 100 if action == "open" else 0,
                                        start_position=blind["position"])
                 else:
                     blind["position"] = None
                     blind["position_confidence"] = "unknown"
-                    blind["state"] = "closed" if frame.action == "close" else "open"
+                    blind["state"] = "closed" if action == "close" else "open"
             if changed:
                 await self._save(self.data)
         if changed:

@@ -78,6 +78,11 @@ class AlphaBlind(AlphaBase):
         return self._engine.blind(self._object_id)["name"]
 
     @property
+    def device_class(self) -> CoverDeviceClass:
+        return (CoverDeviceClass.CURTAIN if self._engine.blind(self._object_id).get("sideways")
+                else CoverDeviceClass.SHADE)
+
+    @property
     def is_closed(self) -> bool | None:
         state = self._engine.blind(self._object_id)["state"]
         return True if state == "closed" else False if state == "open" else None

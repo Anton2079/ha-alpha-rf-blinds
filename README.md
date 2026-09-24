@@ -59,6 +59,12 @@ Each blind has a preferred RF proxy. If it is unavailable before transmission, a
 
 Choose **Settings → Devices & services → Alpha RF Blinds → Configure → Calibrate percentage position** for each blind. Watch the blind through a full Close, Open, and Close cycle. Confirm each end limit as soon as the motor stops. The integration records separate opening and closing times, then enables Home Assistant's position slider for that blind. **0% means fully closed; 100% means fully open.** Calibrate a saved group's members individually before its slider appears. Recalibrate if the blind's speed or limits change.
 
+### Sideways blinds
+
+For a blind that travels left/right, choose **Configure → Set a blind's movement direction** and turn on **Moves sideways**. Home Assistant then displays that blind as a curtain. The percentage still measures how open the opening is: 0% closed, 100% open, whichever side the blind stacks on. The curtain device class changes the display, but Home Assistant's standard cover controls may still label actions Open and Close rather than Left and Right.
+
+If Home Assistant's current **Open** command physically *closes* that blind, also turn on **Reverse Open and Close RF commands**. Change this only while the blind is stopped. Reversal clears that blind's old position estimate and travel-time calibration; run calibration again before using percentages. Existing blinds default to vertical display and normal RF direction, so an upgrade does not change their movement. A group containing both normal and reversed blinds needs separate RF packets for Open/Close, since the same RF action would move those motors in opposite logical directions.
+
 Use a blind or group cover's position slider, or call **Developer Tools → Actions → Alpha RF: Set estimated Alpha RF position** (`alpha_rf.set_position`) for any selection:
 
 ```yaml

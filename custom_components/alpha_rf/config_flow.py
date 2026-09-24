@@ -163,7 +163,7 @@ class AlphaOptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(self, _user_input=None):
         return self.async_show_menu(
             step_id="init",
-            menu_options=["add_proxy", "set_proxy", "add_group", "edit_group", "delete_group", "add_blind", "calibrate", "import_bond", "sync_counter"],
+            menu_options=["add_proxy", "set_proxy", "set_direction", "add_group", "edit_group", "delete_group", "add_blind", "calibrate", "import_bond", "sync_counter"],
         )
 
     async def async_step_calibrate(self, user_input=None):
@@ -333,6 +333,30 @@ class AlphaOptionsFlow(config_entries.OptionsFlow):
             vol.Required("blind"): vol.In({b["id"]: b["name"] for b in self.engine.data["blinds"]}),
             vol.Required("proxy"): vol.In(self.engine.data["proxies"]),
         }))
+
+    async def async_step_set_direction(self, user_input=None):
+        if user_input is not None:
+            self._pending["direction_blind"] = user_input["blind"]
+            return await self.async_step_set_direction_details()
+        return self.async_show_form(step_id="set_direction", data_schema=vol.Schema({
+            vol.Required("blind"): vol.In({b["id"]: b["name"] for b in self.engine.data["blinds"]}),
+        }))
+
+    async def async_step_set_direction_details(self, user_input=None):
+        blind = self.engine.blind(self._pending["direction_blind"])
+        errors = {}
+        if user_input is not None:
+            try:
+                await self.engine.set_blind_direction(
+                    blind["id"], sideways=user_input["sideways"], reverse=user_input["reverse_direction"])
+            except ValueError:
+                errors["base"] = "blind_moving"
+            else:
+                return self._finish()
+        return self.async_show_form(step_id="set_direction_details", data_schema=vol.Schema({
+            vol.Required("sideways", default=blind.get("sideways", False)): bool,
+            vol.Required("reverse_direction", default=blind.get("reverse_direction", False)): bool,
+        }), errors=errors)
 
     async def async_step_add_group(self, user_input=None):
         errors = {}
