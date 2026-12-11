@@ -1,8 +1,8 @@
 # Alpha RF Blinds for Home Assistant
 
-Control Alpha Navigator RMS113 blinds using ESPHome 433.92 MHz OOK RF proxies. The integration provides an individual cover per blind, saved group covers, and the `alpha_rf.send` action for any selection of blinds. Blinds with the same RF address and chosen proxy are sent in one channel-map transmission.
+Control Alpha Navigator RMS113 blinds using ESPHome 433.92 MHz OOK RF proxies. The integration provides an individual cover per blind, saved group covers, and actions for any selection of blinds. Blinds with the same RF address and chosen proxy are sent in one channel-map transmission for simple Open, Close, and Stop commands.
 
-**Release status:** The existing four-blind installation has passed supervised individual and group Open/Close checks. First-blind pairing without Bond, importing arbitrary Bond setups, and a second RF proxy still require live checks on a spare motor and a fresh Home Assistant instance before a public release.
+**Release status:** The existing four-blind installation has passed supervised individual and group Open/Close checks. First-blind pairing without Bond, importing arbitrary Bond setups, a second RF proxy, and the new percentage calibration and control still require live checks before a public release.
 
 ## Requirements
 
@@ -11,7 +11,7 @@ Control Alpha Navigator RMS113 blinds using ESPHome 433.92 MHz OOK RF proxies. T
 - On an ESP32-C3 receiver, configure `remote_receiver.receive_symbols: 1024` so the long RMS113 frame is captured in full.
 - An RMS113 motor and an already paired handheld remote to put that motor into learning mode. Bond is optional.
 
-The RF link has no motor acknowledgment or position feedback. Open and Closed are **assumed** states based on the last command heard or sent. Stop is shown as Open, which in Home Assistant also covers a blind stopped partway through travel. An exact position is unavailable.
+The RF link has no motor acknowledgment or position feedback. Open and Closed are **assumed** states based on the last command heard or sent. Stop is shown as Open, which in Home Assistant also covers a blind stopped partway through travel. Percentage positions require calibration and remain time-based estimates.
 
 ## Install
 
@@ -32,7 +32,7 @@ If setup is interrupted, starting the direct setup again resumes the reserved ad
 
 ### Import existing blinds from Bond
 
-Enter the Bond Bridge's local host and API token, then select the RMS113 blinds to import. Names can be anything. Each selected blind needs a unique RF address and channel combination; different RF addresses are supported. The integration stores the selected identities and latest rolling counter per address. The Bond token is used for discovery and is not stored.
+For a Bond bridge already set up in Home Assistant, choose **Configure → Import from a configured Bond bridge**, select that bridge and a preferred RF proxy, then select its RMS113 blinds. Alpha RF uses Bond's saved local token for discovery without copying it into Alpha RF storage. For a bridge not configured in Home Assistant, use **Import more blinds from Bond** and enter its local host and token. Names can be anything. Each selected blind needs a unique RF address and channel combination; different RF addresses are supported. The integration stores the selected identities and latest rolling counter per address.
 
 Keep Bond available until the imported covers pass supervised tests. If Bond transmits later, use **Resync counter from Bond** in the integration options. Normal control uses ESPHome, not Bond.
 
@@ -54,6 +54,31 @@ data:
 Use entity IDs from your installation. Duplicate group members are sent once. A selection spanning addresses or proxies needs one transmission for each address/proxy set.
 
 Each blind has a preferred RF proxy. If it is unavailable before transmission, another configured proxy may be selected. Commands are never automatically retried after submission because the motor cannot acknowledge them. A cover is Unavailable when no configured proxy can control it; this does not prove the motor heard a command.
+
+### Estimated percentage position
+
+Choose **Settings → Devices & services → Alpha RF Blinds → Configure → Calibrate percentage position** for each blind. Watch the blind through a full Close, Open, and Close cycle. Confirm each end limit as soon as the motor stops. The integration records separate opening and closing times, then enables Home Assistant's position slider for that blind. **0% means fully closed; 100% means fully open.** Calibrate a saved group's members individually before its slider appears. Recalibrate if the blind's speed or limits change.
+
+### Sideways blinds
+
+For a blind that travels left/right, choose **Configure → Set a blind's movement direction** and turn on **Moves sideways**. Home Assistant then displays that blind as a curtain. The percentage still measures how open the opening is: 0% closed, 100% open, whichever side the blind stacks on. The curtain device class changes the display, but Home Assistant's standard cover controls may still label actions Open and Close rather than Left and Right.
+
+If Home Assistant's current **Open** command physically *closes* that blind, also turn on **Reverse Open and Close RF commands**. Change this only while the blind is stopped. Reversal clears that blind's old position estimate and travel-time calibration; run calibration again before using percentages. Existing blinds default to vertical display and normal RF direction, so an upgrade does not change their movement. A group containing both normal and reversed blinds needs separate RF packets for Open/Close, since the same RF action would move those motors in opposite logical directions.
+
+Use a blind or group cover's position slider, or call **Developer Tools → Actions → Alpha RF: Set estimated Alpha RF position** (`alpha_rf.set_position`) for any selection:
+
+```yaml
+action: alpha_rf.set_position
+data:
+  entity_id:
+    - cover.example_blind_one
+    - cover.example_blind_two
+  position: 35
+```
+
+The integration first runs a blind with an unknown or uncertain position to its closed limit, then moves it to the requested percentage. Requests for 0% or 100% run to the end limit without a timed Stop. Intermediate requests send a timed Stop, so a percentage group move may use several RF packets even when ordinary group Open and Close use one. Compatible starts and Stops share a channel-map packet. Each packet uses a fresh rolling counter.
+
+The cover's `position_confidence` attribute is `estimated`, `uncertain`, or `unknown`. A learned handheld remote's Open, Close, and Stop presses update the time-based estimate. If all receivers disconnect or Home Assistant restarts while it could have missed a remote press, the saved estimate is marked uncertain. A movement interrupted by restart becomes unknown. A group reports a percentage only when every member has an estimate and the estimates differ by no more than five points. RF reception and timed travel cannot prove the blind reached the requested position; check the physical blind during initial calibration and testing.
 
 ## Add more blinds and proxies
 
@@ -83,4 +108,4 @@ This release keeps the current stored `proxies`, `blinds`, `groups`, and `counte
 
 Run `python3 -m unittest discover -s tests -v` and `python3 -m compileall -q custom_components/alpha_rf` from this directory. The GitHub workflow also runs HACS validation and Hassfest after publication. Tests use synthetic RF addresses and counters; never commit real RF captures, Home Assistant or Bond credentials, ESPHome keys, or diagnostic exports.
 
-Before the first public release, complete supervised direct pairing on a spare motor; arbitrary Bond import; second-proxy and fallback checks; a fresh HACS installation, restart, upgrade, and removal; and a regression check that the existing covers retain their entity IDs. Confirm the HACS and Hassfest checks pass.
+Before the first public release, complete supervised direct pairing on a spare motor; arbitrary Bond import; second-proxy and fallback checks; calibration and several observed percentage moves in both directions; mixed group percentage moves; a fresh HACS installation, restart, upgrade, and removal; and a regression check that the existing covers retain their entity IDs. Confirm the HACS and Hassfest checks pass.

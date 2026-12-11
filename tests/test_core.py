@@ -4,6 +4,7 @@ import asyncio
 import copy
 import importlib
 import sys
+import time
 import types
 import unittest
 from unittest.mock import patch
@@ -123,6 +124,208 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
 
         self.engine = engine_module.AlphaEngine(data, save, transmit, lambda proxy: proxy in self.available)
         self.engine._guard_seconds = 0
+
+    async def asyncTearDown(self):
+        await self.engine.shutdown()
+
+    def calibrate(self, *blind_ids, position=0, opening=10, closing=20):
+        for blind_id in blind_ids:
+            blind = self.engine.blind(blind_id)
+            blind.update(travel_open=opening, travel_close=closing, position=position,
+                         position_confidence="estimated", state="closed" if position == 0 else "open")
+
+    async def finish_due(self, *blind_ids):
+        async with self.engine._lock:
+            due = [(blind_id, self.engine._motions[blind_id]) for blind_id in blind_ids]
+            await self.engine._finish_due_locked(due)
+
+    async def test_calibration_and_intermediate_position(self):
+        self.assertFalse(self.engine.calibrated("1"))
+        await self.engine.set_calibration("1", "open", 10)
+        await self.engine.set_calibration("1", "close", 20)
+        self.assertTrue(self.engine.calibrated("1"))
+        await self.engine.confirm_endpoint("1", 0)
+        await self.engine.set_position(["1"], 40)
+        self.assertEqual([f.action for _, f, _ in self.sent], ["open"])
+        self.assertAlmostEqual(self.engine._motions["1"]["deadline"] - time.monotonic(), 4, delta=0.3)
+        await self.finish_due("1")
+        self.assertEqual([f.action for _, f, _ in self.sent], ["open", "stop"])
+        self.assertEqual(self.engine.position("1"), 40)
+        self.assertFalse(self.engine.blind("1")["motion_active"])
+
+    async def test_unknown_position_homes_then_moves_and_endpoints_do_not_stop(self):
+        self.calibrate("1")
+        self.engine.blind("1")["position"] = None
+        await self.engine.set_position(["1"], 30)
+        self.assertIsNone(self.engine.position("1"))
+        self.assertEqual(self.engine._motions["1"]["home_target"], 30)
+        await self.finish_due("1")
+        self.assertEqual([f.action for _, f, _ in self.sent], ["close", "open"])
+        self.assertEqual(self.engine._motions["1"]["target"], 30)
+        await self.finish_due("1")
+        self.assertEqual(self.engine.position("1"), 30)
+        await self.engine.set_position(["1"], 100)
+        await self.finish_due("1")
+        self.assertEqual(self.engine.position("1"), 100)
+        self.assertEqual([f.action for _, f, _ in self.sent], ["close", "open", "stop", "open"])
+        await self.engine.set_position(["1"], 0)
+        self.assertAlmostEqual(self.engine._motions["1"]["deadline"] - time.monotonic(), 21, delta=0.3)
+        await self.finish_due("1")
+        self.assertEqual(self.engine.position("1"), 0)
+
+    async def test_group_starts_together_and_stops_at_distinct_deadlines(self):
+        self.calibrate("1", "2", opening=10)
+        self.engine.blind("2")["travel_open"] = 20
+        await self.engine.set_position(["1", "2"], 50)
+        self.assertEqual([(f.action, f.channel_map) for _, f, _ in self.sent], [("open", 3)])
+        await self.finish_due("1")
+        await self.finish_due("2")
+        self.assertEqual([(f.action, f.channel_map) for _, f, _ in self.sent],
+                         [("open", 3), ("stop", 1), ("stop", 2)])
+        self.assertEqual([counter for _, _, counter in self.sent], [91, 92, 93])
+
+    async def test_group_coalesces_matching_stop_and_uses_proxy_partition(self):
+        self.calibrate("1", "2", "4")
+        await self.engine.set_position(["1", "2", "4"], 50)
+        self.assertEqual([(proxy, frame.channel_map) for proxy, frame, _ in self.sent],
+                         [("living", 3), ("front", 8)])
+        await self.finish_due("1", "2", "4")
+        self.assertEqual([(frame.action, frame.channel_map) for _, frame, _ in self.sent[2:]],
+                         [("stop", 3), ("stop", 8)])
+        self.assertEqual(len({counter for _, _, counter in self.sent}), 4)
+
+    async def test_mixed_group_directions_and_simultaneous_requests_use_unique_counters(self):
+        self.calibrate("1", position=0)
+        self.calibrate("2", position=100)
+        await self.engine.set_position(["1", "2"], 50)
+        self.assertEqual([(frame.action, frame.channel_map) for _, frame, _ in self.sent],
+                         [("open", 1), ("close", 2)])
+        await self.finish_due("1", "2")
+        self.assertEqual([(frame.action, frame.channel_map) for _, frame, _ in self.sent[2:]],
+                         [("stop", 3)])
+        self.assertEqual([counter for _, _, counter in self.sent], [91, 92, 93])
+        await asyncio.gather(self.engine.set_position(["1"], 75),
+                             self.engine.set_position(["2"], 25))
+        self.assertEqual(len({counter for _, _, counter in self.sent}), len(self.sent))
+
+    async def test_sideways_display_is_independent_of_rf_reversal(self):
+        self.calibrate("1", position=40)
+        await self.engine.set_blind_direction("1", sideways=True, reverse=False)
+        blind = self.engine.blind("1")
+        self.assertTrue(blind["sideways"])
+        self.assertFalse(blind["reverse_direction"])
+        self.assertTrue(self.engine.calibrated("1"))
+        self.assertEqual(self.engine.position("1"), 40)
+        await self.engine.send(["1"], "open")
+        self.assertEqual(self.sent[-1][1].action, "open")
+        with self.assertRaises(ValueError):
+            await self.engine.set_blind_direction("1", sideways=True, reverse=True)
+        self.assertFalse(blind["reverse_direction"])
+
+    async def test_reversed_blind_splits_group_packets_and_resets_calibration(self):
+        self.calibrate("1", position=50)
+        await self.engine.set_blind_direction("1", sideways=True, reverse=True)
+        blind = self.engine.blind("1")
+        self.assertFalse(self.engine.calibrated("1"))
+        self.assertIsNone(self.engine.position("1"))
+        self.assertEqual(blind["state"], "unknown")
+        await self.engine.send(["1", "2"], "open")
+        self.assertEqual([(frame.action, frame.channel_map) for _, frame, _ in self.sent],
+                         [("close", 1), ("open", 2)])
+        self.assertEqual([counter for _, _, counter in self.sent], [91, 92])
+        self.assertEqual(blind["state"], "open")
+
+    async def test_reversed_percentage_and_remote_use_logical_direction(self):
+        await self.engine.set_blind_direction("1", sideways=True, reverse=True)
+        self.calibrate("1", position=0)
+        await self.engine.set_position(["1"], 50)
+        self.assertEqual(self.sent[-1][1].action, "close")
+        self.assertEqual(self.engine.motion_direction("1"), "open")
+        await self.finish_due("1")
+        self.assertEqual(self.sent[-1][1].action, "stop")
+        self.assertEqual(self.engine.position("1"), 50)
+        await self.engine.assign_remote("1", 31774, 1)
+        await self.engine.received(protocol.Received(31774, 1, "open", 1))
+        self.assertEqual(self.engine.motion_direction("1"), "close")
+        await self.engine.received(protocol.Received(31774, 1, "stop", 2))
+        self.assertIsNone(self.engine.motion_direction("1"))
+
+    async def test_requesting_current_moving_position_sends_stop(self):
+        self.calibrate("1")
+        await self.engine.set_position(["1"], 50)
+        current = self.engine.position("1")
+        await self.engine.set_position(["1"], current)
+        self.assertEqual([frame.action for _, frame, _ in self.sent], ["open", "stop"])
+        self.assertNotIn("1", self.engine._motions)
+
+    async def test_settled_position_survives_restart(self):
+        self.calibrate("1", position=42)
+        restarted = engine_module.AlphaEngine(self.engine.data, self.engine._save,
+                                              self.engine._transmit, self.engine._available)
+        self.assertEqual(restarted.position("1"), 42)
+        self.assertEqual(restarted.position_confidence("1"), "estimated")
+        self.engine.blind("1")["remote_address"] = 31774
+        mapped = engine_module.AlphaEngine(self.engine.data, self.engine._save,
+                                           self.engine._transmit, self.engine._available)
+        self.assertEqual(mapped.position("1"), 42)
+        self.assertEqual(mapped.position_confidence("1"), "uncertain")
+
+    async def test_group_percentage_requires_calibration_and_five_point_agreement(self):
+        group_id = await self.engine.add_group("Nearby", ["1", "2"])
+        self.calibrate("1", position=50)
+        self.assertIsNone(self.engine.group_position(group_id))
+        self.calibrate("2", position=55)
+        self.assertEqual(self.engine.group_position(group_id), 52)
+        self.engine.blind("2")["position"] = 56
+        self.assertIsNone(self.engine.group_position(group_id))
+        self.engine.blind("2")["position"] = None
+        self.assertIsNone(self.engine.group_position(group_id))
+
+    async def test_stop_cancels_timed_move_and_restart_marks_interrupted_unknown(self):
+        self.calibrate("1")
+        await self.engine.set_position(["1"], 50)
+        await self.engine.send(["1"], "stop")
+        self.assertNotIn("1", self.engine._motions)
+        self.assertEqual(self.sent[-1][1].action, "stop")
+        await self.engine.set_position(["1"], 75)
+        restarted = engine_module.AlphaEngine(self.engine.data, self.engine._save,
+                                              self.engine._transmit, self.engine._available)
+        self.assertIsNone(restarted.position("1"))
+        self.assertEqual(restarted.position_confidence("1"), "unknown")
+        await restarted.recover_after_restart()
+
+    async def test_remote_movement_and_receiver_outage_marks_estimate_uncertain(self):
+        self.calibrate("1")
+        await self.engine.assign_remote("1", 31774, 1)
+        await self.engine.received(protocol.Received(31774, 1, "open", 1))
+        self.assertEqual(self.engine.motion_direction("1"), "open")
+        await self.engine.received(protocol.Received(31774, 1, "stop", 2))
+        self.assertIsNone(self.engine.motion_direction("1"))
+        self.engine.set_receiver_connected("living", True)
+        self.engine.set_receiver_connected("living", False)
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        self.assertEqual(self.engine.position_confidence("1"), "uncertain")
+        await self.engine.set_position(["1"], 20)
+        self.assertIsNone(self.engine.position("1"))
+
+    async def test_unavailable_proxy_rejects_start_without_counter_and_failed_stop_does_not_retry(self):
+        self.calibrate("1")
+        self.available.clear()
+        with self.assertRaises(RuntimeError):
+            await self.engine.set_position(["1"], 50)
+        self.assertEqual(self.engine.data["counters"]["23100"], 90)
+        self.available.add("living")
+        await self.engine.set_position(["1"], 50)
+        self.available.clear()
+        await self.finish_due("1")
+        self.assertEqual(len(self.sent), 1)
+        self.assertIsNone(self.engine.position("1"))
+
+    async def test_uncalibrated_rejects_percentage_without_transmission(self):
+        with self.assertRaises(ValueError):
+            await self.engine.set_position(["1"], 50)
+        self.assertFalse(self.sent)
 
     async def test_grouping_and_pre_send_counter_reservation(self):
         await self.engine.send(["1", "2", "3", "3", "4"], "open")

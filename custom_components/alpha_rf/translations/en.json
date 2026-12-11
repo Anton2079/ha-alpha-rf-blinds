@@ -80,12 +80,15 @@
         "menu_options": {
           "add_proxy": "Add RF proxy",
           "set_proxy": "Set a blind's preferred proxy",
+          "set_direction": "Set a blind's movement direction",
           "add_group": "Add blind group",
           "edit_group": "Edit blind group",
           "delete_group": "Delete blind group",
           "add_blind": "Pair a new blind",
           "sync_counter": "Resync counter from Bond",
-          "import_bond": "Import more blinds from Bond"
+          "import_bond_saved": "Import from a configured Bond bridge",
+          "import_bond": "Import more blinds from Bond",
+          "calibrate": "Calibrate percentage position"
         }
       },
       "sync_counter": {
@@ -107,6 +110,20 @@
         "data": {
           "blind": "Blind",
           "proxy": "Preferred proxy"
+        }
+      },
+      "set_direction": {
+        "title": "Choose a blind",
+        "data": {
+          "blind": "Blind"
+        }
+      },
+      "set_direction_details": {
+        "title": "Movement direction",
+        "description": "Sideways changes the cover display to a curtain. Reverse Open and Close only if the current Open command physically closes this blind. Changing that setting clears its position calibration; calibrate it again before using percentages.",
+        "data": {
+          "sideways": "Moves sideways",
+          "reverse_direction": "Reverse Open and Close RF commands"
         }
       },
       "add_group": {
@@ -182,27 +199,75 @@
           "proxy": "Preferred RF proxy"
         }
       },
+      "import_bond_saved": {
+        "title": "Use a configured Bond bridge",
+        "description": "Choose a Bond bridge already set up in Home Assistant. Its saved token is used only for discovery and is not copied into Alpha RF.",
+        "data": {
+          "bridge": "Bond bridge",
+          "proxy": "Preferred RF proxy"
+        }
+      },
       "import_bond_select": {
         "title": "Select Bond blinds",
         "description": "Choose the RMS113 blinds to import. Each address and channel combination must be unique.",
         "data": {
           "devices": "Blinds"
         }
+      },
+      "calibrate": {
+        "title": "Calibrate a blind",
+        "description": "Choose a blind you can watch through a full close, open, and close cycle.",
+        "data": {
+          "blind": "Blind"
+        }
+      },
+      "calibrate_home": {
+        "title": "Move to the closed limit",
+        "description": "Start a full Close command. Wait until the motor reaches its closed limit before continuing.",
+        "data": {
+          "start": "Start closing"
+        }
+      },
+      "calibrate_at_closed": {
+        "title": "Confirm fully closed",
+        "description": "Confirm only when the blind has stopped at its fully closed limit. The integration will then start opening it.",
+        "data": {
+          "confirmed": "Fully closed"
+        }
+      },
+      "calibrate_at_open": {
+        "title": "Confirm fully open",
+        "description": "Confirm immediately when the blind stops at its fully open limit. The integration records opening time and starts closing it.",
+        "data": {
+          "confirmed": "Fully open"
+        }
+      },
+      "calibrate_complete": {
+        "title": "Confirm closed again",
+        "description": "Confirm immediately when the blind stops at its fully closed limit. The integration records closing time and enables percentage control.",
+        "data": {
+          "confirmed": "Fully closed"
+        }
       }
     },
     "error": {
       "invalid_group": "Choose a name and at least one blind.",
+      "blind_moving": "Stop this blind before changing its direction.",
       "confirm_delete": "Confirm that you want to delete this group.",
       "wait_for_jog": "Wait for the motor's learning jog.",
       "transmit_failed": "The RF command could not be sent. Check the proxy and use the handheld remote to stop the motor if it is moving.",
       "sync_failed": "Could not find matching Bond blinds or read their counters.",
       "import_failed": "Could not discover RMS113 blinds on Bond. Check its host and token.",
       "invalid_selection": "Select at least one blind with a unique RF address and channel.",
-      "required": "Enter a blind name."
+      "required": "Enter a blind name.",
+      "wait_for_limit": "Wait until the blind reaches the stated end limit.",
+      "not_ready": "Select Start closing when you are ready to begin calibration.",
+      "invalid_travel_time": "Travel time must be between 2 seconds and 5 minutes. Restart calibration."
     },
     "abort": {
       "no_more_proxies": "No additional compatible RF proxy is available.",
       "no_groups": "There are no saved blind groups to edit.",
+      "no_saved_bond": "No Bond bridge with a saved local token is configured in Home Assistant.",
       "channels_full": "All 16 channels of this RF identity are in use.",
       "pair_not_confirmed": "Pairing was not confirmed; the blind was not added.",
       "test_not_confirmed": "Control was not confirmed; the blind was not added.",

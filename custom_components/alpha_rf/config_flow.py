@@ -163,8 +163,93 @@ class AlphaOptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(self, _user_input=None):
         return self.async_show_menu(
             step_id="init",
-            menu_options=["add_proxy", "set_proxy", "add_group", "edit_group", "delete_group", "add_blind", "import_bond", "sync_counter"],
+            menu_options=["add_proxy", "set_proxy", "set_direction", "add_group", "edit_group", "delete_group", "add_blind", "calibrate", "import_bond_saved", "import_bond", "sync_counter"],
         )
+
+    async def async_step_calibrate(self, user_input=None):
+        if user_input is not None:
+            self._pending["calibrate_blind"] = user_input["blind"]
+            return await self.async_step_calibrate_home()
+        return self.async_show_form(step_id="calibrate", data_schema=vol.Schema({
+            vol.Required("blind"): vol.In({b["id"]: b["name"] for b in self.engine.data["blinds"]}),
+        }))
+
+    async def async_step_calibrate_home(self, user_input=None):
+        errors = {}
+        if user_input is not None:
+            if not user_input["start"]:
+                errors["base"] = "not_ready"
+            else:
+                try:
+                    await self.engine.send([self._pending["calibrate_blind"]], "close")
+                except Exception:
+                    errors["base"] = "transmit_failed"
+                else:
+                    return await self.async_step_calibrate_at_closed()
+        return self.async_show_form(step_id="calibrate_home", data_schema=vol.Schema({
+            vol.Required("start", default=False): bool,
+        }), errors=errors)
+
+    async def async_step_calibrate_at_closed(self, user_input=None):
+        errors = {}
+        if user_input is not None:
+            if not user_input["confirmed"]:
+                errors["base"] = "wait_for_limit"
+            else:
+                blind_id = self._pending["calibrate_blind"]
+                await self.engine.confirm_endpoint(blind_id, 0)
+                try:
+                    await self.engine.send([blind_id], "open")
+                    self._calibration_started = time.monotonic()
+                except Exception:
+                    errors["base"] = "transmit_failed"
+                else:
+                    return await self.async_step_calibrate_at_open()
+        return self.async_show_form(step_id="calibrate_at_closed", data_schema=vol.Schema({
+            vol.Required("confirmed", default=False): bool,
+        }), errors=errors)
+
+    async def async_step_calibrate_at_open(self, user_input=None):
+        errors = {}
+        if user_input is not None:
+            if not user_input["confirmed"]:
+                errors["base"] = "wait_for_limit"
+            else:
+                blind_id = self._pending["calibrate_blind"]
+                seconds = time.monotonic() - self._calibration_started
+                try:
+                    await self.engine.set_calibration(blind_id, "open", seconds)
+                    await self.engine.confirm_endpoint(blind_id, 100)
+                    await self.engine.send([blind_id], "close")
+                    self._calibration_started = time.monotonic()
+                except ValueError:
+                    errors["base"] = "invalid_travel_time"
+                except Exception:
+                    errors["base"] = "transmit_failed"
+                else:
+                    return await self.async_step_calibrate_complete()
+        return self.async_show_form(step_id="calibrate_at_open", data_schema=vol.Schema({
+            vol.Required("confirmed", default=False): bool,
+        }), errors=errors)
+
+    async def async_step_calibrate_complete(self, user_input=None):
+        errors = {}
+        if user_input is not None:
+            if not user_input["confirmed"]:
+                errors["base"] = "wait_for_limit"
+            else:
+                blind_id = self._pending["calibrate_blind"]
+                seconds = time.monotonic() - self._calibration_started
+                try:
+                    await self.engine.set_calibration(blind_id, "close", seconds)
+                    await self.engine.confirm_endpoint(blind_id, 0)
+                except ValueError:
+                    errors["base"] = "invalid_travel_time"
+                else:
+                    return self._finish()
+        return self.async_show_form(step_id="calibrate_complete", data_schema=vol.Schema({
+            vol.Required("confirmed", default=False): bool,
+        }), errors=errors)
 
     async def async_step_import_bond(self, user_input=None):
         errors = {}
@@ -181,6 +266,30 @@ class AlphaOptionsFlow(config_entries.OptionsFlow):
         return self.async_show_form(step_id="import_bond", data_schema=vol.Schema({
             vol.Required("host"): str,
             vol.Required("token"): str,
+            vol.Required("proxy"): vol.In(self.engine.data["proxies"]),
+        }), errors=errors)
+
+    async def async_step_import_bond_saved(self, user_input=None):
+        """Discover from a Bond bridge already configured in Home Assistant."""
+        bridges = {entry.entry_id: entry for entry in self.hass.config_entries.async_entries("bond")
+                   if entry.data.get("host") and entry.data.get("access_token")}
+        if not bridges:
+            return self.async_abort(reason="no_saved_bond")
+        errors = {}
+        if user_input is not None:
+            try:
+                bridge = bridges[user_input["bridge"]]
+                self._bond_candidates = await discover_bond(
+                    self.hass, bridge.data["host"], bridge.data["access_token"])
+                if not self._bond_candidates:
+                    raise ValueError("No RMS113 blinds found")
+                self._bond_proxy = user_input["proxy"]
+            except Exception:
+                errors["base"] = "import_failed"
+            else:
+                return await self.async_step_import_bond_select()
+        return self.async_show_form(step_id="import_bond_saved", data_schema=vol.Schema({
+            vol.Required("bridge"): vol.In({key: entry.title for key, entry in bridges.items()}),
             vol.Required("proxy"): vol.In(self.engine.data["proxies"]),
         }), errors=errors)
 
@@ -248,6 +357,30 @@ class AlphaOptionsFlow(config_entries.OptionsFlow):
             vol.Required("blind"): vol.In({b["id"]: b["name"] for b in self.engine.data["blinds"]}),
             vol.Required("proxy"): vol.In(self.engine.data["proxies"]),
         }))
+
+    async def async_step_set_direction(self, user_input=None):
+        if user_input is not None:
+            self._pending["direction_blind"] = user_input["blind"]
+            return await self.async_step_set_direction_details()
+        return self.async_show_form(step_id="set_direction", data_schema=vol.Schema({
+            vol.Required("blind"): vol.In({b["id"]: b["name"] for b in self.engine.data["blinds"]}),
+        }))
+
+    async def async_step_set_direction_details(self, user_input=None):
+        blind = self.engine.blind(self._pending["direction_blind"])
+        errors = {}
+        if user_input is not None:
+            try:
+                await self.engine.set_blind_direction(
+                    blind["id"], sideways=user_input["sideways"], reverse=user_input["reverse_direction"])
+            except ValueError:
+                errors["base"] = "blind_moving"
+            else:
+                return self._finish()
+        return self.async_show_form(step_id="set_direction_details", data_schema=vol.Schema({
+            vol.Required("sideways", default=blind.get("sideways", False)): bool,
+            vol.Required("reverse_direction", default=blind.get("reverse_direction", False)): bool,
+        }), errors=errors)
 
     async def async_step_add_group(self, user_input=None):
         errors = {}

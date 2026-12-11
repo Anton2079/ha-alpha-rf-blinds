@@ -21,3 +21,26 @@ send:
             - open
             - close
             - stop
+set_position:
+  name: Set estimated Alpha RF position
+  description: Move calibrated blinds to an estimated opening percentage. Zero is closed and 100 is open.
+  fields:
+    entity_id:
+      name: Blinds
+      description: Select calibrated Alpha blind or saved group covers. Duplicate members are moved once.
+      required: true
+      selector:
+        entity:
+          filter:
+            domain: cover
+            integration: alpha_rf
+          multiple: true
+    position:
+      name: Opening percentage
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+          mode: slider
