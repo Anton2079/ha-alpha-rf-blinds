@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Run ESPHome proxy receive loops as config-entry background tasks for Home Assistant 2026.12 compatibility.
 - Add per-blind sideways curtain display and optional Open/Close RF reversal, with calibration reset when reversal changes.
 - Import blinds from an existing Home Assistant Bond bridge without re-entering its local token.
 - Add guided opening and closing travel-time calibration per blind.

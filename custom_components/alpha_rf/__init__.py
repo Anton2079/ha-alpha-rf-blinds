@@ -92,7 +92,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     engine = AlphaEngine(data, save, send, lambda entity_id: transmitter_available(hass, entity_id))
     await engine.recover_after_restart()
-    tasks = [hass.async_create_task(receive_loop(hass, proxy, engine)) for proxy in data["proxies"]]
+    tasks = [
+        entry.async_create_background_task(
+            hass, receive_loop(hass, proxy, engine), f"{DOMAIN}_receive_{proxy}"
+        )
+        for proxy in data["proxies"]
+    ]
     hass.data[DOMAIN]["entries"][entry.entry_id] = {"engine": engine, "tasks": tasks}
     @callback
     def proxy_state_changed(_event) -> None:
