@@ -35,7 +35,7 @@ def compatible_transmitters(hass: HomeAssistant) -> list[str]:
 
 def transmitter_available(hass: HomeAssistant, entity_id: str) -> bool:
     state = hass.states.get(entity_id)
-    if state is None or state.state in ("unavailable", "unknown"):
+    if state is None or state.state == "unavailable":
         return False
     try:
         return entity_id in compatible_transmitters(hass)

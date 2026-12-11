@@ -479,5 +479,81 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.sent, [])
 
 
+class TransportTests(unittest.TestCase):
+    def _import_transport(self, get_transmitters):
+        rf_mod = types.ModuleType("homeassistant.components.radio_frequency")
+        rf_mod.async_get_transmitters = get_transmitters
+        rf_mod.async_send_command = lambda *_args, **_kwargs: None
+
+        er_mod = types.ModuleType("homeassistant.helpers.entity_registry")
+        helpers_mod = types.ModuleType("homeassistant.helpers")
+        helpers_mod.entity_registry = er_mod
+
+        components_mod = types.ModuleType("homeassistant.components")
+        components_mod.radio_frequency = rf_mod
+
+        core_mod = types.ModuleType("homeassistant.core")
+        core_mod.HomeAssistant = object
+
+        ha_mod = types.ModuleType("homeassistant")
+        ha_mod.components = components_mod
+        ha_mod.core = core_mod
+        ha_mod.helpers = helpers_mod
+
+        aio_mod = types.ModuleType("aioesphomeapi")
+        aio_mod.APIClient = object
+        aio_mod.RadioFrequencyCapability = object
+        aio_mod.RadioFrequencyInfo = object
+
+        class _FakeCommand:
+            def __init__(self, **_kwargs):
+                pass
+
+        rf_proto_mod = types.ModuleType("rf_protocols")
+        rf_proto_mod.ModulationType = types.SimpleNamespace(OOK="ook")
+        rf_proto_mod.RadioFrequencyCommand = _FakeCommand
+
+        stubs = {
+            "aioesphomeapi": aio_mod,
+            "homeassistant": ha_mod,
+            "homeassistant.components": components_mod,
+            "homeassistant.components.radio_frequency": rf_mod,
+            "homeassistant.core": core_mod,
+            "homeassistant.helpers": helpers_mod,
+            "homeassistant.helpers.entity_registry": er_mod,
+            "rf_protocols": rf_proto_mod,
+        }
+        sys.modules.pop("alpha_rf.transport", None)
+        self.addCleanup(sys.modules.pop, "alpha_rf.transport", None)
+        cm = patch.dict(sys.modules, stubs)
+        cm.__enter__()
+        self.addCleanup(cm.__exit__, None, None, None)
+        return importlib.import_module("alpha_rf.transport")
+
+    @staticmethod
+    def _hass(state_value):
+        states = {"radio_frequency.proxy_tx": types.SimpleNamespace(state=state_value)} if state_value is not None else {}
+        return types.SimpleNamespace(states=types.SimpleNamespace(get=states.get))
+
+    def test_transmitter_available_accepts_unknown_and_rejects_unavailable(self):
+        transport = self._import_transport(lambda _hass, _freq, _mod: ["radio_frequency.proxy_tx"])
+        self.assertFalse(transport.transmitter_available(self._hass(None), "radio_frequency.proxy_tx"))
+        self.assertFalse(transport.transmitter_available(self._hass("unavailable"), "radio_frequency.proxy_tx"))
+        self.assertTrue(transport.transmitter_available(self._hass("unknown"), "radio_frequency.proxy_tx"))
+        self.assertTrue(
+            transport.transmitter_available(self._hass("2026-12-12T00:00:00+00:00"), "radio_frequency.proxy_tx")
+        )
+
+    def test_transmitter_available_requires_compatible_transmitter_and_handles_errors(self):
+        transport = self._import_transport(lambda _hass, _freq, _mod: ["radio_frequency.other_tx"])
+        self.assertFalse(transport.transmitter_available(self._hass("unknown"), "radio_frequency.proxy_tx"))
+
+        def _boom(_hass, _freq, _mod):
+            raise RuntimeError("boom")
+
+        transport_err = self._import_transport(_boom)
+        self.assertFalse(transport_err.transmitter_available(self._hass("unknown"), "radio_frequency.proxy_tx"))
+
+
 if __name__ == "__main__":
     unittest.main()

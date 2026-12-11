@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Treat online `radio_frequency` transmitters in the initial `unknown` state as available instead of falling back to another proxy.
 - Run ESPHome proxy receive loops as config-entry background tasks for Home Assistant 2026.12 compatibility.
 - Remove the duplicate core `rf-protocols` requirement from `manifest.json` (provided via `radio_frequency`) for Hassfest compatibility.
 - Add per-blind sideways curtain display and optional Open/Close RF reversal, with calibration reset when reversal changes.
